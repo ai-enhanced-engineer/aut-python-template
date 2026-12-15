@@ -44,10 +44,14 @@ just validate-branch
 ```
 
 This runs:
-- `just format` - Code formatting (black, ruff)
-- `just lint` - Linting with auto-fix
+- `just format` - Formatting check (ruff format --check)
+- `just lint` - Lint check (ruff, no auto-fix)
 - `just type-check` - Type validation (mypy strict)
 - `just test` - Tests with 80% coverage minimum
+
+None of these rewrite files, so they fail on problems exactly as CI does. `just fix`
+rewrites formatting and applies ruff's safe fixes. `uv.lock` is committed and every
+`uv` command in the justfile runs locked: after changing dependencies, run `uv lock`.
 
 ### Test Naming Convention
 
@@ -70,9 +74,10 @@ Examples:
 
 ```bash
 just init              # Set up environment
-just run               # Run main application
-just test              # Run test suite
-just test-unit         # Fast unit tests only
+just run               # Run src/main.py (once the project has one)
+just test              # Run test suite with the coverage floor (what CI runs)
+just test-unit         # All tests, no coverage floor (faster feedback)
+just fix               # Rewrite formatting, apply ruff's safe fixes
 just validate-branch   # Full validation (required before commits)
 ```
 
@@ -80,6 +85,7 @@ just validate-branch   # Full validation (required before commits)
 
 ```
 src/                   # Python source code
-tests/                 # Test suite (mirrors src/ structure)
+tests/                 # Test suite (mirrors src/ structure; pytest runs with
+                       #   --import-mode=importlib, so test file names may repeat)
 .github/workflows/     # CI/CD pipelines
 ```

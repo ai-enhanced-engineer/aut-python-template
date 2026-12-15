@@ -80,8 +80,7 @@ target/
 profile_default/
 ipython_config.py
 
-# pyenv
-.python-version
+# pyenv: .python-version is committed so uv uses the same Python locally as CI
 
 # pipenv
 Pipfile.lock
@@ -206,9 +205,8 @@ logs/
 # FastAPI
 *.db
 
-# uv
+# uv (uv.lock is committed: installs are reproducible and CI fails on a stale lock)
 .uv/
-uv.lock
 
 # Ruff
 .ruff_cache/
