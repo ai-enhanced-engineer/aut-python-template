@@ -120,19 +120,20 @@ my-project/
 just                   # Show all available commands
 
 # Environment
-just init              # Complete development setup
-just sync              # Update dependencies
+just init              # Complete development setup (re-locks, then installs)
+just sync              # Install from uv.lock (fails if the lock is stale: run `uv lock`)
 just clean-env         # Reset environment
 
-# Code Quality
-just format            # Auto-format code
-just lint              # Fix linting issues
+# Code Quality (checks never rewrite files, exactly as in CI)
+just format            # Check formatting
+just lint              # Check lint rules
+just fix               # Rewrite formatting and apply safe lint fixes
 just type-check        # Validate type hints
 just validate-branch   # Run all checks (required before commits)
 
 # Testing
-just test              # Standard test suite
-just test-unit         # Fast unit tests
+just test              # Standard test suite with the 80% coverage floor (what CI runs)
+just test-unit         # All tests, no coverage floor (faster feedback)
 just test-functional   # Feature tests
 just test-integration  # Integration tests
 just test-all          # Complete test suite

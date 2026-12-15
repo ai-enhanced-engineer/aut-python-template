@@ -4,6 +4,9 @@
 set dotenv-load := false
 set shell := ["bash", "-cu"]
 
+# Every uv command fails on a stale uv.lock instead of rewriting it (run `uv lock` on purpose)
+export UV_LOCKED := "1"
+
 # Configuration
 python_version := "3.12"
 source_dir := "src/"
@@ -31,10 +34,11 @@ init:
     fi
     echo "🐍 Setting up Python {{ python_version }} environment..."
     uv python install {{ python_version }}
-    uv venv --python {{ python_version }} .venv
+    uv venv --allow-existing --python {{ python_version }} .venv
     echo "📦 Installing project dependencies..."
-    uv sync --extra dev
-    . .venv/bin/activate && uv pip install -e .
+    # Re-lock first: a project renamed after cloning the template no longer matches uv.lock
+    env -u UV_LOCKED uv lock
+    uv sync --locked --extra dev
     echo "🔗 Setting up pre-commit hooks..."
     if [ -f .pre-commit-config.yaml ]; then
         uv run pre-commit install
@@ -44,10 +48,10 @@ init:
     fi
     echo "🎉 Environment setup complete!"
 
-# Sync project dependencies
+# Sync dependencies from uv.lock; fails if the lock no longer matches pyproject.toml (run `uv lock`)
 sync:
     @echo "Syncing project dependencies..."
-    uv sync --extra dev
+    uv sync --locked --extra dev
     @printf '\033[0;32m--------------------------------------------------\033[0m\n'
 
 # Clean Python caches and tooling artifacts
@@ -66,15 +70,22 @@ clean-env:
 # Code Quality
 # ----------------------------
 
-# Format codebase using ruff
+# Check formatting with ruff (fails on unformatted files; `just fix` rewrites them)
 format:
-    @echo "Formatting code with ruff..."
-    uv run ruff format
+    @echo "Checking formatting with ruff..."
+    uv run ruff format --check
     @printf '\033[0;32m--------------------------------------------------\033[0m\n'
 
-# Lint code using ruff and autofix issues
+# Lint with ruff (fails on any finding; `just fix` applies the safe fixes)
 lint:
     @echo "Running lint checks with ruff..."
+    uv run ruff check . --no-fix
+    @printf '\033[0;32m--------------------------------------------------\033[0m\n'
+
+# Rewrite formatting and apply ruff's safe lint fixes
+fix:
+    @echo "Formatting and fixing with ruff..."
+    uv run ruff format
     uv run ruff check . --fix
     @printf '\033[0;32m--------------------------------------------------\033[0m\n'
 

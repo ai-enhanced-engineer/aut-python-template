@@ -2,28 +2,42 @@ name: CI
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    branches: ["main"]
-    types: [opened, synchronize, reopened, closed]
+    branches: [main]
+    # `edited` re-runs semantic-pr when only the PR title changes
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
   pull-requests: read
 
+# A new push supersedes a PR's running checks. Each push to main gets its own group
+# (keyed by commit), so no merged commit's run is cancelled or replaced while pending.
+# `edited` re-runs all gates too, on purpose: a skipped required check counts as passed.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('ci-{0}', github.ref) || format('ci-{0}', github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   semantic-pr:
-    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: amannn/action-semantic-pull-request@v5
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  format:
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.action != 'closed')
+  # One job per gate so a failure names its cause. The just recipes are the same ones
+  # `just validate-branch` runs locally, and they check, never rewrite. A pull_request
+  # run already checks out the merge result, so no separate merged-test job is needed.
+  check:
+    name: ci / ${{ matrix.gate }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        gate: [format, lint, type-check, test]
     steps:
       - uses: actions/checkout@v4
 
@@ -34,9 +48,7 @@ jobs:
         uses: astral-sh/setup-uv@v3
         with:
           enable-cache: true
-          cache-dependency-glob: |
-            pyproject.toml
-            *.py
+          cache-dependency-glob: uv.lock
 
       - name: Set up Python
         run: uv python install 3.12
@@ -46,128 +58,16 @@ jobs:
           uv venv --python 3.12
           just sync
 
-      - name: Format code
-        run: just format
+      - name: Run ${{ matrix.gate }}
+        run: just ${{ matrix.gate }}
 
-  lint:
-    needs: format
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.action != 'closed')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install just
-        uses: extractions/setup-just@v2
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v3
-        with:
-          enable-cache: true
-          cache-dependency-glob: |
-            pyproject.toml
-            *.py
-
-      - name: Set up Python
-        run: uv python install 3.12
-
-      - name: Install dependencies
-        run: |
-          uv venv --python 3.12
-          just sync
-
-      - name: Run linters
-        run: just lint
-
-  type-check:
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.action != 'closed')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install just
-        uses: extractions/setup-just@v2
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v3
-        with:
-          enable-cache: true
-          cache-dependency-glob: |
-            pyproject.toml
-            *.py
-
-      - name: Set up Python
-        run: uv python install 3.12
-
-      - name: Install dependencies
-        run: |
-          uv venv --python 3.12
-          just sync
-
-      - name: Run type checks
-        run: just type-check
-
-  test:
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.action != 'closed')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install just
-        uses: extractions/setup-just@v2
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v3
-        with:
-          enable-cache: true
-          cache-dependency-glob: |
-            pyproject.toml
-            *.py
-
-      - name: Set up Python
-        run: uv python install 3.12
-
-      - name: Install dependencies
-        run: |
-          uv venv --python 3.12
-          just sync
-
-      - name: Run tests
-        run: just test-unit
-
-  merged-test:
-    if: github.event_name == 'pull_request' && github.event.action != 'closed'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
-          fetch-depth: 0
-
-      - name: Install just
-        uses: extractions/setup-just@v2
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v3
-        with:
-          enable-cache: true
-          cache-dependency-glob: |
-            pyproject.toml
-            *.py
-
-      - name: Set up Python
-        run: uv python install 3.12
-
-      - name: Install dependencies
-        run: |
-          uv venv --python 3.12
-          just sync
-
-      - name: Run tests
-        run: just test-unit
-
+  # Releases this template only. A repository created from the template inherits this
+  # job; the guard keeps it from committing a "0.0.0" version and pushing a tag to main
+  # on the new repo's first push. To release a derived project, change the repository
+  # name below and provide a RELEASE_TOKEN secret.
   release:
-    needs: [format, lint, type-check, test]
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event.action == 'closed' && github.event.pull_request.merged == true)
+    needs: check
+    if: github.repository == 'ai-enhanced-engineer/aut-python-template' && github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -184,9 +84,7 @@ jobs:
         uses: astral-sh/setup-uv@v3
         with:
           enable-cache: true
-          cache-dependency-glob: |
-            pyproject.toml
-            *.py
+          cache-dependency-glob: uv.lock
 
       - name: Set up Python
         run: uv python install 3.12
@@ -195,7 +93,6 @@ jobs:
         run: |
           uv venv --python 3.12
           just sync
-          uv pip install python-semantic-release
 
       - name: Configure Git
         run: |
